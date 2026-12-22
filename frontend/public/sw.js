@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'krikbuzz-shell-v1';
-const API_CACHE = 'krikbuzz-api-v1';
+const SHELL_CACHE = 'krikbuzz-shell-v2';
+const API_CACHE = 'krikbuzz-api-v2';
 
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg'];
 
@@ -35,7 +35,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          if (response.ok) {
+          const contentType = response.headers.get('content-type') || '';
+          if (response.ok && contentType.includes('application/json')) {
             const clone = response.clone();
             caches.open(API_CACHE).then((cache) => cache.put(request, clone)).catch(() => {});
           }

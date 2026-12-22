@@ -87,45 +87,70 @@ export const MatchRealtimeProvider: React.FC<{ children: React.ReactNode }> = ({
   const refreshMatch = useCallback(async (targetId: string = matchId) => {
     try {
       const data = await apiRequest<MatchDetailResponse>(`/api/matches/${targetId}`, { token: null });
-      setDetail(data);
+      if (!data || !data.match) {
+        throw new Error('Match data is temporarily unavailable.');
+      }
+
+      const incomingBalls = Array.isArray(data.recentBalls) ? data.recentBalls : [];
+      const normalized: MatchDetailResponse = {
+        ...data,
+        innings: Array.isArray(data.innings) ? data.innings : [],
+        recentBalls: incomingBalls,
+        inningsSummaries: Array.isArray(data.inningsSummaries) ? data.inningsSummaries : [],
+      };
+
+      setDetail(normalized);
       setIsOfflineSnapshot(false);
       setError(null);
 
       // Hydrate recent balls without duplicating anything already streamed
       setBalls((prev) => {
         const merged = new Map<number, BallEventRecord>();
-        for (const b of data.recentBalls) {
-          merged.set(b.seq, b);
-          seenSeqsRef.current.add(b.seq);
+        for (const b of incomingBalls) {
+          if (b && typeof b.seq === 'number') {
+            merged.set(b.seq, b);
+            seenSeqsRef.current.add(b.seq);
+          }
         }
         for (const b of prev) {
-          const existing = merged.get(b.seq);
-          merged.set(b.seq, existing ? { ...b, commentary: b.commentary ?? existing.commentary } : b);
+          if (b && typeof b.seq === 'number') {
+            const existing = merged.get(b.seq);
+            merged.set(b.seq, existing ? { ...b, commentary: b.commentary ?? existing.commentary } : b);
+          }
         }
         return Array.from(merged.values()).sort((a, b) => b.seq - a.seq).slice(0, 60);
       });
 
-      if (data.match.lastSeq > lastSeqRef.current) {
-        lastSeqRef.current = data.match.lastSeq;
-        setLastSeq(data.match.lastSeq);
+      if (typeof normalized.match.lastSeq === 'number' && normalized.match.lastSeq > lastSeqRef.current) {
+        lastSeqRef.current = normalized.match.lastSeq;
+        setLastSeq(normalized.match.lastSeq);
       }
 
       try {
-        localStorage.setItem(`${OFFLINE_CACHE_KEY}${targetId}`, JSON.stringify(data));
+        localStorage.setItem(`${OFFLINE_CACHE_KEY}${targetId}`, JSON.stringify(normalized));
       } catch {
         // Ignore quota errors
       }
     } catch (err) {
-      // Offline fallback from localStorage
+      // Offline fallback from localStorage (validated safely)
       try {
         const cached = localStorage.getItem(`${OFFLINE_CACHE_KEY}${targetId}`);
         if (cached) {
-          const parsed = JSON.parse(cached) as MatchDetailResponse;
-          setDetail(parsed);
-          setBalls(parsed.recentBalls);
-          setIsOfflineSnapshot(true);
-          setError('Showing cached offline scorecard. Reconnecting...');
-          return;
+          const parsed = JSON.parse(cached) as Partial<MatchDetailResponse> | null;
+          if (parsed && parsed.match) {
+            const cachedBalls = Array.isArray(parsed.recentBalls) ? parsed.recentBalls : [];
+            setDetail({
+              ...(parsed as MatchDetailResponse),
+              innings: Array.isArray(parsed.innings) ? parsed.innings : [],
+              recentBalls: cachedBalls,
+              inningsSummaries: Array.isArray(parsed.inningsSummaries) ? parsed.inningsSummaries : [],
+            });
+            setBalls(cachedBalls);
+            setIsOfflineSnapshot(true);
+            setError('Showing cached offline scorecard. Reconnecting...');
+            return;
+          }
+          localStorage.removeItem(`${OFFLINE_CACHE_KEY}${targetId}`);
         }
       } catch {
         // Ignore parse error
@@ -138,8 +163,8 @@ export const MatchRealtimeProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const refreshChat = useCallback(async (targetId: string = matchId) => {
     try {
-      const res = await apiRequest<{ messages: ChatMessageItem[] }>(`/api/matches/${targetId}/chat?limit=80`, { token: null });
-      setChatMessages(res.messages);
+      const res = await apiRequest<{ messages?: ChatMessageItem[] }>(`/api/matches/${targetId}/chat?limit=80`, { token: null });
+      setChatMessages(Array.isArray(res?.messages) ? res.messages : []);
     } catch {
       // Keep current chat state
     }
@@ -186,9 +211,10 @@ export const MatchRealtimeProvider: React.FC<{ children: React.ReactNode }> = ({
     });
 
     socket.on('ball', (event: { type: 'ball'; seq: number; matchId: string; ball: BallEventRecord; score: Record<string, unknown> }) => {
-      if (event.matchId !== matchId) return;
-      if (seenSeqsRef.current.has(event.seq)) return;
+      if (!event || !event.ball || event.matchId !== matchId) return;
+      if (typeof event.seq !== 'number' || seenSeqsRef.current.has(event.seq)) return;
 
+      const scoreData = event.score ?? {};
       const isCatchUp = lastSeqRef.current > 0 && event.seq > lastSeqRef.current + 1;
       seenSeqsRef.current.add(event.seq);
       if (event.seq > lastSeqRef.current) {
@@ -205,7 +231,7 @@ export const MatchRealtimeProvider: React.FC<{ children: React.ReactNode }> = ({
       if (event.ball.isWicket && notificationsRef.current && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         try {
           new Notification('WICKET! — Krikbuzz Live', {
-            body: `${event.ball.strikerName} OUT (${event.ball.wicketType ?? 'out'}) b ${event.ball.bowlerName}. Score: ${String(event.score.runs ?? 0)}/${String(event.score.wickets ?? 0)} (${String(event.score.overs ?? '0.0')})`,
+            body: `${event.ball.strikerName} OUT (${event.ball.wicketType ?? 'out'}) b ${event.ball.bowlerName}. Score: ${String(scoreData.runs ?? 0)}/${String(scoreData.wickets ?? 0)} (${String(scoreData.overs ?? '0.0')})`,
             icon: '/favicon.svg',
             tag: `wicket-${event.seq}`,
           });
@@ -216,15 +242,15 @@ export const MatchRealtimeProvider: React.FC<{ children: React.ReactNode }> = ({
 
       // Optimistically update top-line scoreboard digits immediately (<10ms visual update)
       setDetail((prev) => {
-        if (!prev || prev.match.id !== matchId || !prev.activeInnings) return prev;
-        const nextRuns = Number(event.score.runs ?? prev.activeInnings.runs);
-        const nextWickets = Number(event.score.wickets ?? prev.activeInnings.wickets);
-        const nextLegal = Number(event.score.legalBalls ?? prev.activeInnings.legalBalls);
-        const nextOvers = String(event.score.overs ?? prev.activeInnings.overs);
-        const nextRR = Number(event.score.runRate ?? prev.activeInnings.runRate);
+        if (!prev || !prev.match || prev.match.id !== matchId || !prev.activeInnings) return prev;
+        const nextRuns = Number(scoreData.runs ?? prev.activeInnings.runs);
+        const nextWickets = Number(scoreData.wickets ?? prev.activeInnings.wickets);
+        const nextLegal = Number(scoreData.legalBalls ?? prev.activeInnings.legalBalls);
+        const nextOvers = String(scoreData.overs ?? prev.activeInnings.overs);
+        const nextRR = Number(scoreData.runRate ?? prev.activeInnings.runRate);
         const nextRRR =
-          event.score.requiredRunRate !== undefined
-            ? (event.score.requiredRunRate as number | null)
+          scoreData.requiredRunRate !== undefined
+            ? (scoreData.requiredRunRate as number | null)
             : prev.activeInnings.requiredRunRate;
         const updatedActive = {
           ...prev.activeInnings,
@@ -235,11 +261,12 @@ export const MatchRealtimeProvider: React.FC<{ children: React.ReactNode }> = ({
           runRate: nextRR,
           requiredRunRate: nextRRR,
         };
+        const safeInnings = Array.isArray(prev.innings) ? prev.innings : [];
         return {
           ...prev,
           match: { ...prev.match, lastSeq: Math.max(prev.match.lastSeq, event.seq) },
           activeInnings: updatedActive,
-          innings: prev.innings.map((i) => (i.inningsNumber === updatedActive.inningsNumber ? updatedActive : i)),
+          innings: safeInnings.map((i) => (i.inningsNumber === updatedActive.inningsNumber ? updatedActive : i)),
         };
       });
 
@@ -260,21 +287,25 @@ export const MatchRealtimeProvider: React.FC<{ children: React.ReactNode }> = ({
       setBalls((prev) => prev.map((b) => (b.id === event.ballId || b.seq === event.seq ? { ...b, commentary: info } : b)));
     });
 
-    socket.on('chat', (event: { message: ChatMessageItem }) => {
-      if (event.message.matchId !== matchId) return;
-      setChatMessages((prev) => (prev.some((m) => m.id === event.message.id) ? prev : [...prev, event.message]));
+    socket.on('chat', (event: { message?: ChatMessageItem }) => {
+      if (!event?.message || event.message.matchId !== matchId) return;
+      const incoming = event.message;
+      setChatMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
     });
 
     socket.on('leaderboard_update', () => {
       setLeaderboardVersion((v) => v + 1);
     });
 
-    socket.on('innings_summary', (event: { data: InningsSummaryRecord }) => {
+    socket.on('innings_summary', (event: { data?: InningsSummaryRecord }) => {
+      if (!event?.data) return;
+      const summary = event.data;
       setDetail((prev) => {
         if (!prev) return prev;
+        const safeSummaries = Array.isArray(prev.inningsSummaries) ? prev.inningsSummaries : [];
         const nextSummaries = [
-          ...prev.inningsSummaries.filter((s) => s.inningsNumber !== event.data.inningsNumber),
-          event.data,
+          ...safeSummaries.filter((s) => s.inningsNumber !== summary.inningsNumber),
+          summary,
         ].sort((a, b) => a.inningsNumber - b.inningsNumber);
         return { ...prev, inningsSummaries: nextSummaries };
       });

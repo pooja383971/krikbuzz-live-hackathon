@@ -6,9 +6,11 @@ export const ScorecardTables: React.FC<{
   innings: InningsCard[];
   summaries: InningsSummaryRecord[];
 }> = ({ innings, summaries }) => {
-  const [selectedInnings, setSelectedInnings] = useState<number>(innings.length > 1 && innings[1].legalBalls > 0 ? 2 : 1);
-  const current = innings.find((i) => i.inningsNumber === selectedInnings) ?? innings[0];
-  const summary = summaries.find((s) => s.inningsNumber === current?.inningsNumber);
+  const safeInnings = Array.isArray(innings) ? innings : [];
+  const safeSummaries = Array.isArray(summaries) ? summaries : [];
+  const [selectedInnings, setSelectedInnings] = useState<number>(safeInnings.length > 1 && safeInnings[1].legalBalls > 0 ? 2 : 1);
+  const current = safeInnings.find((i) => i.inningsNumber === selectedInnings) ?? safeInnings[0];
+  const summary = safeSummaries.find((s) => s.inningsNumber === current?.inningsNumber);
 
   if (!current) {
     return (
@@ -22,7 +24,7 @@ export const ScorecardTables: React.FC<{
     <div className="space-y-4">
       {/* Innings selector */}
       <div className="flex flex-wrap gap-2">
-        {innings.map((inn) => (
+        {safeInnings.map((inn) => (
           <button
             key={inn.inningsNumber}
             type="button"

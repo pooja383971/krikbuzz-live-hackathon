@@ -81,7 +81,7 @@ export const HomePage: React.FC = () => {
             Retry Connection
           </button>
         </div>
-      ) : detail ? (
+      ) : detail?.match ? (
         <ScoreboardHero
           detail={detail}
           connectionState={connectionState}
@@ -91,7 +91,11 @@ export const HomePage: React.FC = () => {
           onToggleNotifications={() => void toggleNotifications()}
           onRefresh={() => void refreshMatch()}
         />
-      ) : null}
+      ) : (
+        <div className="card-surface rounded-2xl p-8 text-center text-slate-400">
+          Match data is temporarily unavailable.
+        </div>
+      )}
 
       {/* Quick Feature Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -130,7 +134,7 @@ export const HomePage: React.FC = () => {
               Full feed →
             </Link>
           </div>
-          <BallFeed balls={balls} matchId={detail?.match.id ?? 'demo'} maxItems={5} />
+          <BallFeed balls={balls} matchId={detail?.match?.id ?? 'demo'} maxItems={5} />
         </div>
 
         <div className="lg:col-span-7 space-y-3">

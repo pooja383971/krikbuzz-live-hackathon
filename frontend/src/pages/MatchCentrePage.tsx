@@ -64,7 +64,21 @@ export const MatchCentrePage: React.FC = () => {
     );
   }
 
-  if (!detail) return null;
+  if (!detail?.match) {
+    return (
+      <div className="card-surface rounded-2xl p-8 text-center space-y-3">
+        <h2 className="text-lg font-bold text-white">Match data unavailable</h2>
+        <p className="text-sm text-slate-400">Please wait while we reconnect to the live server.</p>
+        <button
+          type="button"
+          onClick={() => void refreshMatch()}
+          className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

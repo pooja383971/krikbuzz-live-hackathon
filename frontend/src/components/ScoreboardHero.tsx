@@ -33,13 +33,16 @@ export const ScoreboardHero: React.FC<ScoreboardHeroProps> = ({
   onToggleNotifications,
   onRefresh,
 }) => {
-  const { match, activeInnings, innings } = detail;
+  const { match, activeInnings } = detail;
+  const innings = Array.isArray(detail.innings) ? detail.innings : [];
   const inn1 = innings.find((i) => i.inningsNumber === 1);
   const inn2 = innings.find((i) => i.inningsNumber === 2);
-  const onStrike = activeInnings?.batting.find((b) => b.onStrike);
-  const nonStrike = activeInnings?.batting.find((b) => b.atCrease && !b.onStrike);
-  const currentBowler = activeInnings?.bowling.find((b) => b.isCurrentBowler);
-  const recentOvers = activeInnings?.recentOvers.slice(-3) ?? [];
+  const batting = activeInnings?.batting ?? [];
+  const bowling = activeInnings?.bowling ?? [];
+  const onStrike = batting.find((b) => b.onStrike);
+  const nonStrike = batting.find((b) => b.atCrease && !b.onStrike);
+  const currentBowler = bowling.find((b) => b.isCurrentBowler);
+  const recentOvers = (activeInnings?.recentOvers ?? []).slice(-3);
 
   return (
     <section

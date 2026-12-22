@@ -1,9 +1,33 @@
+const DEFAULT_PROD_API_URL = 'https://krikbuzz-live-api-z45n.onrender.com';
+
 const rawApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
-export const API_BASE = rawApiUrl ? rawApiUrl.replace(/\/+$/, '') : '';
+const rawWsUrl = (import.meta.env.VITE_WS_URL as string | undefined)?.trim();
+
+function stripTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+export const API_BASE = rawApiUrl
+  ? stripTrailingSlash(rawApiUrl)
+  : import.meta.env.PROD
+    ? DEFAULT_PROD_API_URL
+    : '';
 
 export function getSocketBaseUrl(): string {
+  if (rawWsUrl) {
+    return stripTrailingSlash(rawWsUrl.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://'));
+  }
   if (API_BASE) return API_BASE;
+  if (import.meta.env.PROD) return DEFAULT_PROD_API_URL;
   return window.location.origin;
+}
+
+export function getNativeWsBaseUrl(): string {
+  if (rawWsUrl) {
+    return stripTrailingSlash(rawWsUrl.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://'));
+  }
+  const httpBase = getSocketBaseUrl();
+  return stripTrailingSlash(httpBase.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://'));
 }
 
 export const TOKEN_STORAGE_KEY = 'krikbuzz_auth_token';
@@ -60,10 +84,14 @@ export async function apiRequest<T>(
 
   const text = await response.text();
   let data: unknown = null;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    data = null;
+  let parsedOk = false;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+      parsedOk = true;
+    } catch {
+      data = null;
+    }
   }
 
   if (!response.ok) {
@@ -73,6 +101,14 @@ export async function apiRequest<T>(
       errObj?.error || `Request failed with status ${response.status}`,
       errObj?.code,
       errObj?.details,
+    );
+  }
+
+  if (!parsedOk || data === null) {
+    throw new ApiError(
+      response.status,
+      'Unexpected non-JSON response received from backend API.',
+      'INVALID_JSON_RESPONSE',
     );
   }
 

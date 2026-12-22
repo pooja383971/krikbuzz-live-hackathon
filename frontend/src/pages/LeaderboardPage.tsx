@@ -15,10 +15,10 @@ export const LeaderboardPage: React.FC = () => {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const res = await apiRequest<{ leaderboard: LeaderboardEntry[] }>(`/api/matches/${matchId}/leaderboard`, {
+      const res = await apiRequest<{ leaderboard?: LeaderboardEntry[] }>(`/api/matches/${matchId}/leaderboard`, {
         token: null,
       });
-      setEntries(res.leaderboard);
+      setEntries(Array.isArray(res?.leaderboard) ? res.leaderboard : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load leaderboard.');
     } finally {

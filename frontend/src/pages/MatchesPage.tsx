@@ -13,8 +13,8 @@ export const MatchesPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<{ matches: MatchSummaryItem[] }>('/api/matches', { token: null });
-      setMatches(res.matches);
+      const res = await apiRequest<{ matches?: MatchSummaryItem[] }>('/api/matches', { token: null });
+      setMatches(Array.isArray(res?.matches) ? res.matches : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load matches.');
     } finally {
@@ -98,8 +98,8 @@ export const MatchesPage: React.FC = () => {
               </p>
 
               <div className="mt-4 pt-3 border-t border-white/10 space-y-2">
-                {m.inningsSummary.length > 0 ? (
-                  m.inningsSummary.map((inn) => (
+                {(m.inningsSummary?.length ?? 0) > 0 ? (
+                  (m.inningsSummary ?? []).map((inn) => (
                     <div key={inn.number} className="flex items-center justify-between text-sm">
                       <span className="font-semibold text-slate-200">{inn.battingTeamShort}</span>
                       <span className="font-mono-score font-bold text-white">
